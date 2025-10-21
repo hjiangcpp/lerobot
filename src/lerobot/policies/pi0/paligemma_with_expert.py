@@ -28,6 +28,65 @@ from transformers.models.auto import CONFIG_MAPPING
 
 from lerobot.policies.pi0.flex_attention import flex_attention_forward
 
+def get_model_norm_layer(model):
+    """
+    Universal method to retrieve the normalization layer from various model architectures.
+    Args:
+        model: The neural network model instance
+
+    Returns:
+        The normalization layer module
+
+    Raises:
+        AttributeError: If the normalization layer cannot be found
+    """
+    # Handle GemmaForCausalLM wrapper architecture
+    if hasattr(model, 'model') and hasattr(model.model, 'norm'):
+        return model.model.norm
+
+    # Handle base GemmaModel architecture
+    elif hasattr(model, 'norm'):
+        return model.norm
+
+    # Handle other common normalization layer names
+    elif hasattr(model, 'final_layer_norm'):
+        return model.final_layer_norm
+    elif hasattr(model, 'ln_f'):  # Used in some GPT architectures
+        return model.ln_f
+
+    # Comprehensive fallback: search for normalization layers
+    else:
+        for name, module in model.named_modules():
+            if any(norm_name in name.lower() for norm_name in ['norm', 'ln', 'layernorm']):
+                if hasattr(module, '__call__'):  # Check if it's callable
+                    return module
+
+        raise AttributeError(f"Normalization layer not found in model architecture: {type(model)}")
+
+def get_model_layer(model, layer_idx):
+    """
+    Generic method to retrieve a specific layer from a model.
+    Handles different model architectures dynamically.
+    """
+    if hasattr(model, 'model') and hasattr(model.model, 'layers'):
+        # GemmaForCausalLM type - layers accessed through .model attribute
+        return model.model.layers[layer_idx]
+    elif hasattr(model, 'layers'):
+        # GemmaModel type - layers directly accessible
+        return model.layers[layer_idx]
+    elif hasattr(model, 'transformer') and hasattr(model.transformer, 'layers'):
+        # Other possible model structures (e.g., some GPT architectures)
+        return model.transformer.layers[layer_idx]
+    elif hasattr(model, 'encoder') and hasattr(model.encoder, 'layer'):
+        # BERT-style models - typically use encoder.layer
+        return model.encoder.layer[layer_idx]
+    else:
+        # Fallback: search through all named modules
+        for name, module in model.named_modules():
+            if 'layers' in name and hasattr(module, '__getitem__'):
+                if layer_idx < len(module):
+                    return module[layer_idx]
+        raise AttributeError(f"Cannot find layer {layer_idx} in model of type {type(model)}")
 
 def apply_rope(x, positions, max_wavelength=10_000):
     """
@@ -222,7 +281,7 @@ class PaliGemmaWithExpertModel(PreTrainedModel):
             return self.paligemma.model.get_image_features(image)
 
     def embed_language_tokens(self, tokens: torch.Tensor):
-        return self.paligemma.language_model.embed_tokens(tokens)
+        return self.paligemma.language_model.model.embed_tokens(tokens)
 
     # TODO: break down this huge forward into modules or functions
     def forward(
@@ -254,7 +313,8 @@ class PaliGemmaWithExpertModel(PreTrainedModel):
             for i, hidden_states in enumerate(inputs_embeds):
                 if hidden_states is None:
                     continue
-                layer = models[i].layers[layer_idx]
+                #layer = models[i].layers[layer_idx]
+                layer = get_model_layer(models[i], layer_idx)
                 # normalizer = torch.tensor(models[i].config.hidden_size**0.5, dtype=hidden_states.dtype)
                 # hidden_states = hidden_states * normalizer
                 hidden_states = layer.input_layernorm(hidden_states)
@@ -309,7 +369,8 @@ class PaliGemmaWithExpertModel(PreTrainedModel):
             outputs_embeds = []
             start = 0
             for i, hidden_states in enumerate(inputs_embeds):
-                layer = models[i].layers[layer_idx]
+                #layer = models[i].layers[layer_idx]
+                layer = get_model_layer(models[i], layer_idx)
 
                 if hidden_states is not None:
                     end = start + hidden_states.shape[1]
@@ -344,7 +405,8 @@ class PaliGemmaWithExpertModel(PreTrainedModel):
         outputs_embeds = []
         for i, hidden_states in enumerate(inputs_embeds):
             if hidden_states is not None:
-                out_emb = models[i].norm(hidden_states)
+                #out_emb = models[i].norm(hidden_states)
+                out_emb = get_model_norm_layer(models[i])(hidden_states)
                 outputs_embeds.append(out_emb)
             else:
                 outputs_embeds.append(None)

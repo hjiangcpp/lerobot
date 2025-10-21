@@ -1,0 +1,49 @@
+{
+    "dataset": {
+      "repo_id": "/home/hhjiang/Documents/lerobot/datasets/koch_test",
+      "video_backend": "pyav",
+      "use_imagenet_stats": false,
+      "image_transforms": {
+        "enable": false
+      }
+    },
+    "policy": {
+      "type": "pi0",
+      "push_to_hub": false,
+      "use_amp": true,
+      "device": "cuda",
+      "use_cache": false,
+      "freeze_vision_encoder": true,
+      "attention_implementation": "eager",
+      "num_steps": 1000,
+      "optimizer_lr": 0.0001,
+      "optimizer_weight_decay": 0.01,
+      "n_obs_steps": 1,
+      "n_action_steps": 1
+    },
+    "scheduler": {
+      "type": "cosine_decay_with_warmup",
+      "num_warmup_steps": 100,
+      "num_decay_steps": 900,
+      "peak_lr": 0.0001,
+      "decay_lr": 0.00001
+    },
+    "batch_size": 1,
+    "num_workers": 2,
+    "optimizer": {
+      "type": "adamw",
+      "lr": 0.0001,
+      "weight_decay": 0.01,
+      "grad_clip_norm": 1.0
+    },
+    "eval": {
+      "n_episodes": 1,
+      "batch_size": 1
+    },
+    "output_dir": "./output_memory_optimized",
+    "log_freq": 10,
+    "save_freq": 100,
+    "wandb": {
+      "enable": false
+    }
+  }
